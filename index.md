@@ -16,12 +16,261 @@ Similar to the current scheme, there is a pipeline task, `MultiBandDetectionTask
 
 ## The algorithms involved
 
+### Building the Detection Image
+
+Currently detection in the science pipelines runs on the so-called "matched filter" image, the optimal detection statistic for a single point source in a background subtracted image with Gaussian noise centered at zero. This result appears in multiple papers including (insert sources here), which all include the same assumptions:
+- There is only a single source in the image (or at least within the reach of the PSF)
+- That source is a point source
+- The background is known and has been perfectly subtractracted
+- The source can have both positive and negative flux (the referenced sources don't state this outright but we'll show that assuming positivity allows us to create a more optimal detection statistic)
+
+We know that none of these assumptions are true, so in this section we show that there is a more optimal statistic that can be used for multi-band detection in Rubin images. It is recommended that one reads sections 1-3 of Zacky et al 2017 (cite) before continuing, as we will use their notation and assume knowledge of their method. We will also borrow their liberal use of expressions where sometimes they are written as images with convolutions (using the $\otimes$ symbol), sometimes as vectorized matrices, and sometimes as two indexed image arrays, in the form that most closely matches our expressions to the ones obtained in Zackey et al 2017.
+
+#### Brief Background
+
+We will first give a quick review of Section 2.2 in Zackay et al. 2017, where they outline the basic statistics needed to build the detection image. Then we'll fill in a couple of gaps left unsaid in their paper which will be needed later on in this work. They first define the set of independent Gaussian variables $X_j$ with variance
+
+$$
+V[X_j] = \sigma_j^2
+$$
+
+and calculate the expected value for the hypotheses $\mathcal{H_0}$ and $\mathcal{H_1}$, the null and signal hypotheses respectively, as
+
+$$
+E[X_j|\mathcal{H_0}] = 0 \\
+E[X_j|\mathcal{H_1}] = \mu_j T\\
+$$(eq:expected-simple)
+
+where $\mu_j$ are scaling factors for each observation. Since the noise is Gaussian we can write the log-likelihood for a given hypothesis as
+
+$$
+\mathcal{L[H_\alpha]} = C-\sum_j \frac{(X_j-E[X_j])^2}{2\sigma^2}
+$$
+
+and use the Neyman & Pearson 1993 (cite) test to take the ratio of the log-likelihood of the signal over the null hypothesis
+
+$$
+\mathcal{L} = \frac{\mathcal{L[H_1]}}{\mathcal{L[H_0]}}=\sum_j \frac{X_j^2}{2\sigma^2} - \sum_j \frac{(X_j-\mu_jT)^2}{2\sigma_j^2} \\
+= \sum_j \frac{2X_j\mu_jT + \mu_j^2T^2}{2\sigma^2} \\
+= \sum_j \frac{\mu_j T}{\sigma^2} X_j,
+$$(eq:log-statistic)
+where they threw away the $T^2$ term because it is independent of the data. They then note that the log-likeliihod is linear in $T$ and define the statistic
+
+$$
+S=\sum_j \frac{\mu_j}{\sigma_j^2} X_j.
+$$(eq:S-defined)
+
+It will be useful for our purposes to expand a bit on this section, as they never define the expected value $S$ given $\mathcal{H_1}$ and we will require it to extend the detection statistic. The general expected value is
+
+$$
+E[S|\mathcal{H_\alpha}] = E\left[\sum_j \frac{\mu_j}{\sigma_j^2} X_j|\mathcal{H_\alpha} \right] \\
+E[S|\mathcal{H_\alpha}] = \sum_j \frac{\mu_j}{\sigma_j^2} E[X_j|\mathcal{H_\alpha}].
+$$
+
+Plugging in [](#eq-simple) gives
+
+$$
+E[S|\mathcal{H_0}] = 0 \\
+E[S|\mathcal{H_1}] = \sum_j \frac{\mu_j^2}{\sigma_j^2}T
+$$
+
+Similarly the variance is given by
+
+$$
+V[S|\mathcal{H_\alpha}] = V \left[ \sum_j \frac{\mu_j}{\sigma_j^2} X_j|\mathcal{H_\alpha} \right] \\
+V[S|\mathcal{H_1}] = \sum_j \frac{\mu_j^2}{\sigma_j^4} V[X_j|\mathcal{H_\alpha}] \\
+V[S] = \sum_j \frac{\mu_j^2}{\sigma_j^2} \equiv I,
+$$(eq:variance-I)
+
+which allows us to write the expected value as
+
+$$
+E[S|\mathcal{H_1}] = IT.
+$$(eq:expected-I)
+
+#### Extended Sources
+
+For their model, Zackay et al. 2017 assume that they have imags with variance $\sigma_j^2=V[\epsilon_j]$ and a single point source at position $p$ so that $T=T_0\delta_{(p,p)}$, where $T_0$ is the objects flux and $\delta_{(p,p)}$ is 1 at the position of the source and 0 everywhere else. This gives them the model
+
+$$
+M_j = F_jT_0(\delta_{(p,p)}\otimes P_j)+\epsilon_j \\
+M_j = F_jT_0P_j+\epsilon_j
+$$(eq:zackay-mj)
+
+Plugging $\mu_j=F_jT_0P_j$ into [](#eq:expected-I) and [](eq:S-defined) gives them
+
+$$
+E[S|\mathcal{H_1}] = IT_0
+$$
+
+and
+
+$$
+S = \sum_j \frac{F_j \overleftarrow{P_j} \otimes M_j}{\sigma_j^2},
+$$
+
+where $\overleftarrow{P_j(x)}=P_j(-x)$ is the correlation with $P_j$.
+
+
+For extended sources we can generalize the true telescope image to
+
+$$
+T = T_0 G,
+$$
+
+where $G$ is a normalized extended (galaxy) profile that sums to unity. We note that $G$ specifies a single profile and that for true optimal detection of extended sources we would need a family of profiles that sufficiently represents the extended sources (i.e. low surface brightness galaxies) in separate coadds, where detection is run on each of them. In practice the matched filter statistic is sufficient for most galaxies and it's only in the low SNR regions where adding a few additional (Sersic?) profiles might improve detection at the margins. To see how this changes our overall detection statistic $S$ we update [](#eq:zackay-mj) to be the observation
+
+$$
+M_j = F_jT_0(G\otimes P_j)+\epsilon_j
+$$
+
+which still has variance
+
+$$
+V[\epsilon_j] = \sigma_j^2.
+$$
+
+For convenience we will write the observation with template $G$ as
+
+$$
+M_j = F_jT_0\tilde{P_j}+\epsilon_j
+$$(eq:extended-model)
+
+where we define $\tilde{P_j}=G\otimes P_j$ as the kernel used for convolutions. Carrying through the rest of Zackay's calculations we arrive at
+
+$$
+\mu_{j,x}=F_j\tilde{P_j}(x)
+$$
+
+for the scaling factor $\mu_j$ and
+
+$$
+S=\sum_j{\frac{F_j}{\sigma_j^2}\overleftarrow{\tilde{P_j}}\otimes M_j}
+$$
+which is essentially [](eq:zackay-mj) with the new kernel $\tilde{P_j}$ replacing the bare PSF $P_j$.
+
+#### Multi-band Detection Image
+
+Unlike Connelly et al (citation needed), Zackay does not extend the detection algorithm to multiband images *with unknown flux*. While this is described in Connelly et al, it's worth continuing here with Zackay's notation in order to use this later on and justify why we use a $\chi^2$ coadd as opposed to a Kaiser (linear) coadd. We can use the same sum over $j$ for independent observations
+
+$$
+M_j = F_jT_b\tilde{P_j}(x-p)+\epsilon_j
+$$(eq:observation-multiband)
+
+for a source centered at $p$ with flux $T_b$ in band $b$, leading to the detection statistic
+
+$$
+S_b(p) = \sum_{j\in b, x}\frac{F_j \overleftarrow{\tilde{P_j}}}{\sigma_j^2}M_j(x-p),
+$$(eq:band-statistic)
+
+analgous to Zackay eq 26, where here we are only summing over the subset of $j$ in band $b$ and use of $\tilde{P_j}$ for a general template.
+
+The $I$ statistic from [](eq:variance-I) becomes
+$$
+I_b=V[S_b|\mathcal{H_0}]=\sum_{j\in b,x} \frac{F_j^2\tilde{P_j}(x)^2}{\sigma_j^2}
+$$
+
+and the expectation and variance are given by
+
+$$
+E[S_b] = T_b I_b \\
+V[S_b] = I_b.
+$$
+
+Next we define
+
+$$
+\omega_b \equiv \frac{S_b}{\sqrt{I_b}} \\
+a_b \equiv E[\omega_b] = \frac{E[S_b]}{\sqrt{I_b}} = T_b\sqrt{I_b} \\
+V[\omega_b] = 1,
+$$(eq:band-params)
+
+where  $\omega_b$ is just the weighed $S_\sigma=S/\sigma_S$ in equation 29 from Zackay et al 2017. The Neyman Pearson log-likelihood test then gives
+
+$$
+\mathcal{L(a)} = \textrm{ln}\frac{p(M | \mathcal{H_1})}{p(M | \mathcal{H_0})} \\
+\mathcal{L(a)} = \sum_b \left( \frac{\omega_b^2}{2} - \frac{(\omega_b-a_b)^2}{2} \right) \\
+\mathcal{L(a)} = \sum_b \left( a_b \omega_b - \frac{a_b^2}{2} \right)
+$$(eq:logL-unknown)
+
+where $M$ is the random variable made up of the $M_j$ observations, $\mathcal{H_0}$ is the null detection hypothesis, and $\mathcal{H_1}$ is the hypothesis that the model contains a source centered at a given pixel location.
+
+When the flux is known, i.e. $T_b=Tf_b$ with known flux ratios $f_b$, then
+
+$$
+a_b \omega_b = T f_b S_b \\
+\mathcal{L} = T \sum_b f_b S_b-\frac{1}{2} T^2 \sum_b f_b^2 I_b,
+$$
+which gives the same detection image result as [](#eq:band-statistic), with $F_j\rightarrow F_j f_b$. In other words, *with a known flux the optimal statistic is still a linear combination of the matched filter images*.
+
+When the flux is not known then we need to find the maximum of [](#eq-logL-unknown):
+
+$$
+\frac{\partial \mathcal{L}}{\partial a_b} = w_b-a_b = 0,
+$$
+
+which gives a maximum at $a_b=\omega_b$. Substituting back into [](#eq-logL-unknown) we get
+
+$$
+\mathcal{L_\textrm{max}} = \sum_b \left( \omega_b^2 - \frac{\omega_b^2}{2} \right) \\
+\mathcal{L_\textrm{max}} = \frac{1}{2}\sum_b \omega_b^2 \\
+\mathcal{L_\textrm{max}} = \frac{1}{2}\sum_b \frac{S_b^2}{I_b},
+$$(eq:chi2)
+
+the $\chi^2$ coadd as defined in Connelly et all (citation).
+
+#### Assuming Non-Negative Flux
+
+In addition to losing the linearity of the measurements, another disadvantage of the $\chi^2$ coadd is that we also lose the sign of each pixel, which inevitably pollutes our detection catalog. Fortunately there is a mathematically sound method to prevent those spurrious detections. Returning to the likelihood ratio in [](#eq:logL-unknown), we constrain our solution using $a_b>0$. Since $\mathcal{L}$ is a downward parabola with a maximum at $a_b=\omega_b$, we see that
+- If $\omega_b \geq 0$: the peak is in the allowed region and contributes $1/2$ $\omega_b^2$, as before
+- If $\omega_b \lt 0$: the peak is outside of the allowed region and the parabola is decreasing for all $a_b \geq 0$, so the best allowed value is $a_b=0$, contributing nothing.
+
+For this reason we define a new detection satistic
+
+$$
+D \equiv 2\mathcal{L_\textrm{max}} = \sum_{b=1}^B \omega_b^2, \\
+D \equiv 2\mathcal{L_\textrm{max}} = \sum_b \frac{S_b^2}{I_b}, \\
+D_+ \equiv 2\mathcal{L_\textrm{max}}|_{a_b\geq0} = \sum_{b=1}^B \textrm{max}(\omega_b, 0)^2 \\
+D_+ \equiv 2\mathcal{L_\textrm{max}}|_{a_b\geq0} = \sum_b \frac{\textrm{max}(S_b, 0)^2}{I_b},
+$$
+where $B$ is the total number of bands and we have constrained $D_+$ to be non-negative.
+
+To account for this statistically we have to consider its effect on $\mathcal{H_0}$, the pixels with no signal in them. Given that $\omega_b$ is Gaussian, it will be positive with probability 1/2 in any given band, independent of the others. This means that we have $k$ bands that "survive" the clipping. In Appendx A (insert ref) we calculate the probability for $B$ bands to be above a given significance $d$ to be
+
+$$
+P(D_+>d|\mathcal{H_0}) = \sum_{k=1}^B 2^{-B} \binom{B}{k} P\left(\chi_k^2 >d \right). \\
+P(D_+>d|\mathcal{H_0}) = \sum_{k=1}^B 2^{-B}\binom{B}{k} \frac{\Gamma \left( \frac{k}{2}, \frac{d}{2} \right)}{\Gamma \left( \frac{k}{2} \right)}
+$$
+
+$D_+$ as defined is a perfectly valid detection image, however, in order to interpret that significance we want to transform it into units of $\sigma$.
+
+To make the conversion, we define $\Phi(z)$ as the cumulative distribution of a unit Gaussian, where $1-\Phi(z)$ is the Gaussian tail for absolute values above $z$. We can equate the null hypothesis from our $\chi^2$ distribution to Gaussian $\sigma$ by equating the probability of a pure noise pixel at point $p$ in $D_+(p)$ to the probability of a unit Gaussian with the same probability using
+
+$$
+  P(D_+ > D_+(p)|\mathcal{H_0}) = 1-\Phi(\nu).
+$$
+
+Solving for $v(p)$, the significance of the detection in $\sigma$, we get
+
+$$
+\nu(p) = \Phi^-1(1-P(D_+ > D_+(p)|\mathcal{H_0}))
+$$
+
+Thus $\nu$ is the normalized significance image that we build for detection, on par with the significance in each band individually.
+
+(backgrounds-and-neighbors)=
+#### Including Backgrounds and Neighbors
+
+This section is still being written. It will cover
+1. A justification for using compensated filters to remove low-frequency backgrounds
+2. A justification for using a slightly narrower kernel for handling signal from blended neighbors with unknown flux
+
 (detection-with-starlets)=
 ### Detection with starlets
 
 Detection uses starlets created using the à trous method of {cite:t}`2007ITIP...16..297S,2006aida.book.....S`. These were first included in the original scarlet {cite:p}`2018A&C....24..129M` in 2018 by Remy Joseph and were made more efficient in the transition to `scarlet_lite`, so much of the code that this PR is built from has been in `scarlet_lite` since its inception. A complete description of the à trous method is beyond the scope of this technote and the reader is referred to the Starck citations above for a full description of the method.
 
-What makes starlets particularly useful is that they are a form of compensated filter, meaning the wavelet kernel integrates to zero, so they act as a band pass filter. Compensated filters have been shown to be useful for source detection in astrophysical images {cite:p}`1997ApJ...483..350D,2002ApJS..138..185F` although use of them has decreased, as {cite:p}`2017ApJ...836..187Z,2017ApJ...836..188Z` showed that filtering by the PSF is a more optimal detection statistic for *isolated stars* under certain background conditions. However, with blending, galaxies, and the wide variety of backgrounds faced by LSST, we have found that detection with starlets improves our ability to be more background agnostic and importantly more sensitive to blended sources that detection misses when performed directly on PSF filtered coadds. An added side effect that we'll see later is a useful heuristic for associating some detections from shredded galaxies with a single structure (host galaxy), which helps remove spurious sources from the detection catalog.
+What makes starlets particularly useful is that they are a form of compensated filter, meaning the wavelet kernel integrates to zero, so they act as a band pass filter. Compensated filters have been shown to be useful for source detection in astrophysical images {cite:p}`1997ApJ...483..350D,2002ApJS..138..185F` although use of them has decreased, as {cite:p}`2017ApJ...836..187Z,2017ApJ...836..188Z` showed that filtering by the PSF is a more optimal detection statistic for *isolated stars* under certain background conditions. We also show in (ref backgrounds-and-neighbors) that compensated filters are useful for removing low frequency backgrounds while remaining mathematically consistent with our optimal detection statistic. We have also found through experimentation that with blending, galaxies, and the wide variety of backgrounds faced by LSST, detection with starlets improves our ability to be more background agnostic and importantly more sensitive to blended sources that detection misses when performed directly on PSF filtered coadds. An added side effect that we'll see later is a useful heuristic for associating some detections from shredded galaxies with a single structure (host galaxy), which helps remove spurious sources from the detection catalog.
 
 Starlets work particularly well for detection because of two key features: the à trous method is fast and efficient and the starlet basis is actually a collection of compensated filters at different scales, allowing us to probe different features of galaxies. This multi-resolution (or multi-scale) detection enables us to find fainter low surface brightness (LSB) galaxies that the higher wavelet scales miss. At the time of this technote the final results are still being analyzed and it isn't yet clear if detecting these LSBs is worth the potential spurious sources they seem to be sensitive to. In the end we may end up using only a single wavelet scale.
 
@@ -287,3 +536,257 @@ We have demonstrated that the new detection method has better completeness with 
 
 ```{bibliography}
 ```
+
+## Appendix A: The Sigificance and Survival of the $\chi^2$ Distribution
+
+### Unclipped Significance
+
+We define $\chi^2$ in $k$ dimensions as the distribution of
+
+$$
+r^2 = \sum_{i=1}^k z_i^2,
+$$
+
+where $z_i$ are independent unit Gaussians with joint probability density
+
+$$
+p(z1_,...,z_k) = p(z_1)p(z_2)...p(z_k) \\
+= (2\pi)^{-k/2}e^{-r^2/2}
+$$
+
+The normalizing constant is of course obtained by integrating over all of the variables, which amounts to an integral in cartesian coordinates
+
+$$
+J = \int_{-\infty}^\infty e^{-\sum_{i=1}^k z^2/2} d^k z \\
+= (2\pi)^{k/2}
+$$
+
+We define the tail probability $P(\chi^2>d)$ as the integral of $p(z_1,...z_k)$ over the k-sphere with radius $r>\sqrt{d}$. This is the probability that pure noise produces a $\chi^2$ value larger than $d$. Re-writing in spherical coordinates we can find the spherical normalizing constant as $A_k$ using
+
+$$
+J = A_k \int_0^\infty{e^{-r^2/2}r^{k-1}dr}.
+$$
+
+Substitute $t=r^2/2$, $dt=r dr$, so $dr=1/(\sqrt{2t})dt$ and $r^{k-1}dr=(2t)^{k/2-1}dt$ to get
+
+$$
+J = 2^{k/2-1} A_k \int_0^\infty{e^{-t}t^{k/2-1}dt}\\
+= 2^{k/2-1} A_k \Gamma \left( \frac{k}{2} \right)
+$$
+
+From the cartesian coordinate solution (the one used to normalize the joint probability density) we know that $J=(2\pi)^{-k/2}$. Solving for $A_k$ gives
+
+$$
+A_k = \frac{2\pi^{k/2}}{\Gamma \left( \frac{k}{2} \right)}
+$$
+
+This allows us to calculate the tail probability using the joint probability density
+
+$$
+P(\chi_k^2>d) = \int_{\sqrt{d}}^\infty{(2\pi)^{-k/2} e^{-r^2/2}r^{k-1} \frac{2\pi^{k/2}}{\Gamma \left( \frac{k}{2} \right)} dr}. \\
+P(\chi_k^2>d) = \frac{1}{\Gamma \left( \frac{k}{2} \right)} \int_{\sqrt{d}}^\infty{e^{-r^2/2}r^{k-1} dr}.
+$$
+
+Using the same trasformation $t=r^2/2$ changes the lower bound to d/2, which gives
+$$
+P(\chi_k^2>d) = \frac{1}{\Gamma \left( \frac{k}{2} \right)} \int_{d/2}^\infty{e^{-t}t^{k/2-1}dt}\\
+P(\chi_k^2>d) = \frac{\Gamma \left( \frac{k}{2}, \frac{d}{2} \right)}{\Gamma \left( \frac{k}{2} \right)}
+$$(eq:chi2-sphere)
+
+where $\Gamma \left( \frac{k}{2}, \frac{d}{2} \right)$ is the upper incomplete gamma function and $P(\chi^2>d)$ is the regulairized upper incomplete gamma function.
+
+When there is no clipping, the significance is given by
+
+$$
+P(D>d|\mathcal{H_0}) = P(\chi_k^2>d).
+$$
+
+### Clipped Significance
+
+In the case of source detection we can reasonably assume that all sources contribute positive flux to the image, as even dust lanes and sources of absorption only dampen the flux reaching the detector. *If* our images are properly subtracted then we can treat all negative signals as noise and because we are squaring the images the sign of each pixel is lost. Fortunately there is a robust statistical method that allows us to clip pixels below zero, forcing our detection statistic to be non-negative. In statistics the concept of constrained $\chi^2$ distributions, including non-negativity, is not new (please help with references, including Chernoff 1954, Kudo 1963, Barlow 1972, and any others that might be relevant to this section) and can be referred to as a *chi-bar squared* distribution. In this section we'll outline the basic idea.
+
+In (reference Multi-band Detection Image) we saw that $\omega_b$ is a unit Gaussian when there is no signal (the null hypothesis $\mathcal{H_0}$ case), resulting in a 1/2 chance of a given pixel being positive, i.e. *surviving*. This means that the probability of $k$ bands surviving is given by
+
+$$
+P(\textrm{k survive}|\mathcal{H_0}) = 2^{-B}\binom{B}{k}
+$$
+
+where $B$ is the total number of bands. If we define $P(D_+>s|k, \mathcal{H_0})$ as the probability that $k$ bands survive clipping then we can combine the previous two equations to get
+
+$$
+P(D_+>d|k, \mathcal{H_0}) = 2^{-B}\binom{B}{k} P(\chi_k^2>d)
+$$
+
+To find the total probability that a clipped pixel is significant given $\mathcal{H_0}$ we just sum the probabilities to get
+
+$$
+P(D_+>d|\mathcal{H_0}) = \sum_{k=1}^B 2^{-B}\binom{B}{k} P(\chi_k^2>d) \\
+P(D_+>d|\mathcal{H_0}) = \sum_{k=1}^B 2^{-B}\binom{B}{k} \frac{\Gamma \left( \frac{k}{2}, \frac{d}{2} \right)}{\Gamma \left( \frac{k}{2} \right)}
+$$
+
+## Appendix B: Implementation of a General Kernel
+
+In this section we are interested in how using a general kernel $K$ in place of a matched filter affects our optimal detction statistic. We begin by defining a single pixel in an observation from [](#eq:observation-multiband)
+
+$$
+M_j(x, y) = F_j T_b \tilde{P_j}(x-x_0, y-y_0)+\epsilon_j(x, y) \\
+V[\epsilon_j(x, y)] = \sigma_j^2
+$$
+
+The raw response to the observation by our kernel $K$ is given by
+
+$$
+S_j^{(\kappa)}(x_0, y_0) = \sum_{x, y} K(x-x_0, y-y_0)M_j(x, y) \\
+= (\overleftarrow{K}\otimes M_j)(x_0, y_0)
+$$
+
+analagous to equation 21 in Zackay, where we now calculate $(\overleftarrow{K}\otimes M_j)(p)$, the correlation of $M$ with $K$ instead of $\tilde{P}$. We can find the expectation of $S_j^{(\kappa)}$ at $p=(x_0, y_0)$ using the general formulas from Zackay et al 2017 Appendix B
+
+$$
+E[\theta] = \sum_j \beta_j \mu_j T \\
+V[\theta] = \sum_j |\beta_j|^2\sigma_j^2,
+$$
+
+where $\mu_j(x, y) = F_j \tilde{P_j}(x-x0, y-y0)$ and $\beta_j(x, y) = K(x-x0, y-y0)$. This gives us
+
+$$
+E[S_j^{(\kappa)}(x_0, y_0)] = F_j T_b \sum_{x, y} K(x-x_0, y-y_0)\tilde{P_j}(x-x_0, y-y_0) \\
+E[S_j^{(\kappa)}(x_0, y_0)] = F_j T_b \left< K, \tilde{P_j} \right> \\
+V[S_j^{(\kappa)}(x_0, y_0)] = |K|^2 \sigma_j^2 = I^{(\kappa)}
+$$
+
+where $\left< K, P_j \right>$ is the inner product of the kernel and the PSF. We standardize using the same trick as before
+
+$$
+\omega_j^{(\kappa)}(x_0, y_0) = \frac{S_j^{(\kappa)}}{\sqrt{I^{(\kappa)}}}\\
+= \frac{(\overleftarrow{K}\otimes M_j)(x_0, y_0)}{|K| \sigma_j} \\
+
+V[\omega_j] = 1 \\
+a_j^{(\kappa)} = E[\omega_j] \\
+= E\left[\frac{S_j^{(\kappa)}(x_0, y_0)}{|K| \sigma_j}  \right] \\
+= \frac{F_jT_b \left<K, \tilde{P_j} \right>}{|K| \sigma_j}
+$$
+
+Notice that in the matched filter case, where $K=P_j$, we recover [](#eq:band-params). We can define the ratio of mean values
+
+$$
+\kappa = \frac{a_j^{(\kappa)}}{a_j} = \frac{\left<K, \tilde{P_j} \right>}{|K| |\tilde{P_j}|} \leq 1
+$$
+
+so that
+
+$$
+a^{(\kappa)} = \kappa a_j.
+$$
+
+
+Finally we describe the general kernel statistics per band
+
+$$
+S_b^{(\kappa)}(x_0, y_0) = \sum_{j \in b} (\overleftarrow{K}\otimes M_j)(x_0, y_0) \\
+
+V[S^{(\kappa)}_b] = I^{(\kappa)}_b \\
+ = \sum_{j \in b} |K|^2\sigma_j^2 \\
+
+E[S_b^{(\kappa)}(x_0, y_0)] = T_b \sum_{j \in b} F_j \left< K, \tilde{P_j} \right> \\
+
+\omega^{(\kappa)}_b = \frac{S_b^{(\kappa)}}{\sqrt{I^{(\kappa)}_b}} \\
+= \frac{\sum_{j \in b} (\overleftarrow{K}\otimes M_j)(x_0, y_0)}{\sqrt{\sum_{j \in b} |K|^2\sigma_j^2}}\\
+
+\kappa_b = \frac{\sum_{j \in b}F_j \left<K, \tilde{P_j} \right>}{\sqrt{\sum_{j\in b}\sigma_j^2|K|^2}\sqrt{I_b}} \\
+a^{(\kappa)}_b = E[\omega^{(\kappa)}_b]\\
+ = \frac{E[S^{(\kappa)}_b]}{\sqrt{I^{(\kappa)}_b}}\\
+ = \kappa_b T_b \sqrt{I_b}.
+$$
+
+As a reminder, $\omega^{(\kappa)}_b$ is the normalized detection statistic while $a^{(\kappa)}_b$ is its mean, with $\kappa_b$ introduced to connect these expressions to [](#eq:band-params).
+
+## Appendix C: Handling a Nussance Parameter
+
+To simplify our expressions we'll recall the definition of $\mu$
+
+$$
+\mu_j(x, y) \equiv F_j \tilde{P_j}(x-x_0, y-y_0)
+$$
+
+and introduce a nussance term whose shape $n_j(x,y)$ is known but amplitude $\beta$ is not known. For example, $n=1$ everywhere would be a flat sky background and $n_j(x, y)=P(x-x_n, y-y_n)$ would be a point source located at $(x_n, y_n)$. This allows us to rewrite a pixel in observation $j$ as
+
+$$
+M_j(x,y) = T_b \mu_j(x, y) + \beta n_j(x,y) + \epsilon(x, y)
+$$(eq:nussance)
+
+where we still use $V[\epsilon] = \sigma_j$. We can use the log-likelihood
+
+$$
+\mathcal{L} = \textrm{const} - \frac{1}{2\sigma_j^2} \sum_{x,y} \left( M(x, y) - T_b \mu(x, y) - \beta n_j(x, y)  \right)^2
+$$
+
+to solve for the optimal $\beta$
+
+$$
+\beta = \frac{\sum_{x, y} n_j(x, y)(M_j(x, y) - T_b \mu_j(x, y))}{\sum_{x,y} n_j(x,y)^2} \\
+= \frac{\left< n_j, M_j - T_b \mu_j \right>}{\left< n_j, n_j \right>}
+$$
+
+If we define
+
+$$
+A_\perp = A-\frac{\left< n_j, a \right>}{\left< n_j, n_j \right>}n_j
+$$
+
+as the part of $A$ orthogonal to $n$.
+
+Substituting into [](#eq:nussance) allows us to rewrite [](#eq:nussance) as
+
+$$
+M_{j\perp}(x,y) = T_b \mu_{j\perp}(x, y) + \epsilon(x, y).
+$$
+
+Like the noise, $\beta$ is there whether there is a signal or not, so the Neyman Pearson log-likelihood test now becomes
+
+$$
+\mathcal{L} = \frac{1}{2\sigma_j} \sum_{x,y} M_{j\perp}^2 - \frac{1}{2\sigma_j^2} \sum_{x,y} (M_{j\perp}-T_b \mu_{j\perp})^2 \\
+= \frac{T_b}{\sigma_j^2} \sum_{x,y} M_{j\perp}\mu_{j\perp} - \frac{T_b^2}{2\sigma_j^2} \mu_{j\perp}^2.
+$$
+
+We can further simplify when we notice that
+
+$$
+\sum_{x,y}n_j\mu_{j\perp} = \sum_{x,y} n_j \mu_j - \sum_{x,y} n_j \frac{n_j \mu_j}{n_j^2}n_j\\
+=0.
+$$
+
+We expand
+
+$$
+\sum_{x,y} M_{j\perp}\mu_{j\perp} = \sum_{x, y} M_j \mu_{j\perp} - \frac{\sum_{x',y'}n_j M_j}{\sum_{x',y'} n_j^2}\sum_{x,y} n_j\mu_{j\perp} \\
+= \sum_{x, y} M_j \mu_{j\perp},
+$$
+
+since the second term is zero. This gives us the log-likelihood
+
+$$
+\mathcal{L} = \frac{T_b}{\sigma_j^2}\sum_{x,y} M_j \mu_{j\perp} - \frac{T_b^2}{2\sigma_J^2}\mu_{j\perp}^2 \\
+= \frac{T_b}{\sigma_j^2}\sum_{x,y} M_j \mu_{j\perp},
+$$(eq:nussance-statistic)
+
+which is identical to [](#eq:log-statistic) with $\mu_j \rightarrow \mu_{j\perp}$. This allows us to find
+
+$$
+S_j =\sum_{x,y} \frac{\mu_{j\perp M_j}}{\sigma_j^2} \\
+I_j = \frac{\mu_{j\perp}^2}{\sigma_j^2}.
+$$
+
+Using Zackay's definition of $\textrm{(S/N)}^2$ (their equations 82 and 83):
+
+$$
+(\textrm{S/N}^2) = \sum_j \frac{\left|E[S|\mathcal{H_1}] - E[S|\mathcal{H_0}]\right|^2}{V[X_j]}\\
+S=\sum_j \frac{\overline{\Delta E[X_j]} X_j}{V[X_j]}
+$$
+
+we can plug in our results from [](#eq:nussance-statistic) to get
+
+$$
+\frac{(\textrm{S/N}^2)}{(\textrm{S/N}^2)_\textrm{no nussance}} = \frac{|\mu_{j\perp}|^2}{|\mu_j|^2} \\
+= 1-\frac{\left< n, \mu_j \right>^2}{|n_j|^2|\mu_j|^2}n_j
+$$
