@@ -18,11 +18,11 @@ Similar to the current scheme, there is a pipeline task, `MultiBandDetectionTask
 
 ### Building the Detection Image
 
-Currently detection in the science pipelines runs on the so-called "matched filter" image, the optimal detection statistic for a single point source in a background subtracted image with Gaussian noise centered at zero. This result appears in multiple papers including {citet:}`1999AJ....117...68S`, {cite:t}`Kaiser04` and {cite:t}`2017ApJ...836..187Z`, which all include the same assumptions:
+Currently detection in the science pipelines runs on the so-called "matched filter" image, the optimal detection statistic for a single point source in a background subtracted image with Gaussian noise centered at zero. This result appears in multiple papers including {cite:t}`1999AJ....117...68S`, {cite:t}`Kaiser04` and {cite:t}`2017ApJ...836..187Z`, which all include the same assumptions:
 - There is only a single source in the image (or at least within the reach of the PSF)
 - That source is a point source
 - The background is known and has been perfectly subtracted
-- The $\chi^2$ coadd of {cite:p}`1999AJ....117...68S` treats negative and positive deviations identically.
+- Sources may have either positive or negative flux (implicit in the $\chi^2$ coadd of {cite:t}`1999AJ....117...68S`, which treats positive and negative deviations identically).
 
 We know that none of these assumptions are true, so in this section we derive the maximum-likelihood (GLRT) detection statistic under relaxed versions of these assumptions. It is recommended that one reads sections 1-3 of {cite:t}`2017ApJ...836..187Z` before continuing, as we will use their notation and assume knowledge of their method. We will also borrow their liberal use of expressions where sometimes they are written as images with convolutions (using the $\otimes$ symbol), sometimes as vectorized matrices, and sometimes as two indexed image arrays, in the form that most closely matches our expressions to the ones obtained in {cite:t}`2017ApJ...836..187Z`.
 
@@ -46,7 +46,7 @@ $$(eq:expected-simple)
 where $\mu_j$ are scaling factors for each observation. Since the noise is Gaussian we can write the log-likelihood for a given hypothesis as
 
 $$
-\mathcal{L}[X| \mathcal{H}_\alpha] = C-\sum_j \frac{(X_j-E[X_j])^2}{2\sigma_j^2}
+\mathcal{L}[X| \mathcal{H}_\alpha] = C-\sum_j \frac{(X_j-E[X_j|\mathcal{H}_\alpha])^2}{2\sigma_j^2}
 $$
 
 and use the {cite:t}`1933RSPTA.231..289N` log-likelihood ratio test statistic
@@ -102,7 +102,7 @@ $$(eq:expected-I)
 (extended-sources)=
 #### Extended Sources
 
-For their model, {cite:t}`2017ApJ...836..187Z` assume that they have images with per-image variance $\sigma_j^2=V[\epsilon_j]$ and a single point source at position $p$ so that $T=T_0\delta_{(0,0)}$, where $T_0$ is the object's flux and $\delta_{(0,0)}$ is 1 at $(0, 0)$ and 0 everywhere else, and $F_j$ is the flux-based photometric zero-point (transparancy $\times$ effective area $\times$ detector sensitivity). This gives them the model
+For their model, {cite:t}`2017ApJ...836..187Z` assume that they have images with per-image variance $\sigma_j^2=V[\epsilon_j]$ and a single point source at the origin, so that $T=T_0\delta_{(0,0)}$, where $T_0$ is the object's flux and $\delta_{(0,0)}$ is 1 at $(0, 0)$ and 0 everywhere else, and $F_j$ is the flux-based photometric zero-point (transparency $\times$ effective area $\times$ detector sensitivity). This gives them the model
 
 $$
 \begin{aligned}
@@ -123,7 +123,7 @@ $$
 S = \sum_j \frac{F_j \overleftarrow{P_j} \otimes M_j}{\sigma_j^2},
 $$(eq:zackay-S)
 
-where $\overleftarrow{P_j(x)}=P_j(-x)$ is the correlation with $P_j$.
+where $\overleftarrow{P_j}(x)=P_j(-x)$ is the reversed PSF, so that convolving with it is the same as correlating with $P_j$.
 
 
 For extended sources we can generalize the true sky image to
@@ -172,13 +172,13 @@ $$
 M_j = F_jT_b\tilde{P_j}+\epsilon_j
 $$(eq:observation-multiband)
 
-for a source centered at $p$ with flux $T_b$ in band $b$, leading to the detection statistic
+for a source at the origin with flux $T_b$ in band $b$ (as in Zackay eq 24). Shifting to position $p$ as in Zackay eq 26 gives the detection statistic
 
 $$
-S_b(p) = \sum_{j\in b, x}\frac{F_j {\tilde{P}_{x,j}}}{\sigma_j^2}M_j(x-p),
+S_b(p) = \sum_{j\in b, x}\frac{F_j \tilde{P_j}(x)}{\sigma_j^2}M_j(x-p),
 $$(eq:band-statistic)
 
-analogous to Zackay eq 26, where here we are only summing over the subset of $j$ in band $b$ and use of $\tilde{P_j}$ for a general template.
+where here we are only summing over the subset of $j$ in band $b$ and use of $\tilde{P_j}$ for a general template.
 
 The $I$ statistic from [](#eq:variance-I) becomes
 $$
@@ -208,7 +208,7 @@ where  $\omega_b$ is just the normalized $S_\sigma=S/\sigma_S$ in equation 29 fr
 
 $$
 \begin{aligned}
-\mathcal{L}(a) &= \textrm{ln}\frac{p(M | \mathcal{H}_1(a))}{p(M | \mathcal{H}_0(a))} \\
+\mathcal{L}(a) &= \textrm{ln}\frac{p(M | \mathcal{H}_1(a))}{p(M | \mathcal{H}_0)} \\
 &= \sum_b \left( \frac{\omega_b^2}{2} - \frac{(\omega_b-a_b)^2}{2} \right) \\
 &= \sum_b \left( a_b \omega_b - \frac{a_b^2}{2} \right)
 \end{aligned}
@@ -216,7 +216,7 @@ $$(eq:logL-unknown)
 
 where $M$ is the random variable made up of the $M_j$ observations, $\mathcal{H}_0$ is the null detection hypothesis, and $\mathcal{H}_1$ is the hypothesis that the model contains a source centered at a given pixel location.
 
-When the flux is known, i.e. $T_b=Tf_b$ with known flux ratios $f_b$, then the Neyman-Pearson test is no longer applicable and instead we use a GLRT by maximizing over the unknown amplitudes
+When the flux ratios are known, i.e. $T_b=Tf_b$ with known $f_b$, then
 
 $$
 \begin{aligned}
@@ -227,7 +227,7 @@ $$
 
 which gives the same detection image result as [](#eq:band-statistic), with $F_j\rightarrow F_j f_b$. In other words, *with a known flux the optimal statistic is still a linear combination of the matched filter images*.
 
-When the flux is not known then we need to find the maximum of [](#eq:logL-unknown):
+When the flux is not known, the Neyman-Pearson lemma no longer applies, because the signal hypothesis has a separate unknown amplitude in every band. Instead we use a generalized likelihood ratio test (GLRT), maximizing [](#eq:logL-unknown) over the unknown amplitudes:
 
 $$
 \frac{\partial \mathcal{L}}{\partial a_b} = \omega_b-a_b = 0,
@@ -247,7 +247,7 @@ the $\chi^2$ coadd as defined in {cite:t}`1999AJ....117...68S`.
 
 #### Assuming Non-Negative Flux
 
-In addition to losing the linearity of the measurements, another disadvantage of the $\chi^2$ coadd is that we also lose the sign of each pixel, which inevitably pollutes our detection catalog. Fortunately there is a mathematically sound method to prevent those spurious detections. Returning to the likelihood ratio in [](#eq:logL-unknown), we constrain our solution using $a_b>0$. Since $\mathcal{L}$ is a downward parabola with a maximum at $a_b=\omega_b$, we see that
+In addition to losing the linearity of the measurements, another disadvantage of the $\chi^2$ coadd is that we also lose the sign of each pixel, which inevitably pollutes our detection catalog. Fortunately there is a mathematically sound method to prevent those spurious detections. Returning to the likelihood ratio in [](#eq:logL-unknown), we constrain our solution using $a_b\geq0$. Since $\mathcal{L}$ is a downward parabola with a maximum at $a_b=\omega_b$, we see that
 - If $\omega_b \geq 0$: the peak is in the allowed region and contributes $1/2$ $\omega_b^2$, as before
 - If $\omega_b \lt 0$: the peak is outside of the allowed region and the parabola is decreasing for all $a_b \geq 0$, so the best allowed value is $a_b=0$, contributing nothing.
 
@@ -262,9 +262,9 @@ D_+ \equiv 2\mathcal{L}_\textrm{max}|_{a_b\geq0} &= \sum_b \frac{\textrm{max}(S_
 \end{aligned}
 $$
 
-where $B$ is the total number of bands and we have constrained $D_+$ is the likelihood ratio with the amplitudes constrained to $a_b\geq0$.
+where $B$ is the total number of bands and $D_+$ is the likelihood ratio with the amplitudes constrained to $a_b\geq0$.
 
-To account for this statistically we have to consider its effect on $\mathcal{H}_0$, the pixels with no signal in them. Given that $\omega_b$ is Gaussian, it will be positive with probability 1/2 in any given band, independent of the others. This means that we have $k$ bands that "survive" the clipping. In {ref}`Appendix A <appendix-a>` we calculate the probability for $B$ bands having coverage in a pixel above a given significance $d$ to be
+To account for this statistically we have to consider its effect on $\mathcal{H}_0$, the pixels with no signal in them. Given that $\omega_b$ is Gaussian, it will be positive with probability 1/2 in any given band, independent of the others. This means that we have $k$ bands that "survive" the clipping. In {ref}`Appendix A <appendix-a>` we calculate the probability that a pure-noise pixel has $D_+$ greater than a given value $d$, where $B$ is the number of bands with coverage at that pixel:
 
 $$
 \begin{aligned}
@@ -313,7 +313,7 @@ Starlets work particularly well for detection because of two key features: the �
 
 #### Preparing images for detection
 
-In order to have catalogs that can be merged properly we need to know the significance of each detection on a given *plane* (where a plane is defined as a unique `(band, scale)` combination). This involves taking the starlet coefficients at each scale and weighting them by the proper variance. Like `SourceDetectionTask`, users can choose between `pixel_stdev` and `stdev`, with the former being the default and recommended value just as in `SourceDetectionTask` and `DynamicDetectionTask`. However, in order to correctly calculate the standard deviation we need to properly weight the variance by the wavelet kernel at the appropriate scale. Once each band has been properly weighted into a significance map, we combine the significance map from all of the bands at the same scale into a χ²-like coadd by clipping them at zero and summing them together. This is slightly different from a χ² coadd in that it is convolved with the starlet kernel instead of the PSF and because we clip at zero. However, to simplify the language of this document we will still refer to this as a χ² coadd. The clip at zero has been shown to reduce outliers, as the χ² image is non-negative and large negative noise variations can occasionally have sufficient significance to register as detections. This does complicate the stated significance of the χ² coadd and the code goes through a procedure that is the equivalent of matching the image to a χ² distribution and measuring the significance of each pixel in relation to a χ² distribution; however, it is done in log space in order to account for the wide range of magnitudes of flux in an image that otherwise saturates the scipy methods that make the same measurements.
+In order to have catalogs that can be merged properly we need to know the significance of each detection on a given *plane* (where a plane is defined as a unique `(band, scale)` combination). This involves taking the starlet coefficients at each scale and weighting them by the proper variance. Like `SourceDetectionTask`, users can choose between `pixel_stdev` and `stdev`, with the former being the default and recommended value just as in `SourceDetectionTask` and `DynamicDetectionTask`. However, in order to correctly calculate the standard deviation we need to properly weight the variance by the wavelet kernel at the appropriate scale. Once each band has been properly weighted into a significance map, we combine the significance map from all of the bands at the same scale into a χ²-like coadd by clipping them at zero and summing them together. This is slightly different from a χ² coadd in that it is convolved with the starlet kernel instead of the PSF and because we clip at zero. However, to simplify the language of this document we will still refer to this as a χ² coadd. The clip at zero has been shown to reduce outliers, as the χ² image is non-negative and large negative noise variations can occasionally have sufficient significance to register as detections. This does complicate the stated significance of the χ² coadd and the code goes through a procedure that is the equivalent of matching the image to the chi-bar squared mixture of χ² distributions derived in {ref}`Appendix A <appendix-a>` and measuring the significance of each pixel in relation to that mixture; however, it is done in log space in order to account for the wide range of magnitudes of flux in an image that otherwise saturates the scipy methods that make the same measurements.
 
 (detecting-on-significance-maps)=
 #### Detecting on significance maps
@@ -633,7 +633,7 @@ P(\chi_k^2>d) &= \frac{2^{1-k/2}}{\Gamma \left( \frac{k}{2} \right)} \int_{\sqrt
 \end{aligned}
 $$
 
-Using the same transformation $t=2^{k/2-1}r^2/2$ changes the lower bound to d/2, which gives
+Using the same substitution $t=r^2/2$, so that $r^{k-1}dr=2^{k/2-1}t^{k/2-1}dt$ and the lower bound becomes $d/2$, the factor $2^{k/2-1}$ cancels the prefactor $2^{1-k/2}$, which gives
 
 $$
 \begin{aligned}
@@ -660,7 +660,7 @@ $$
 P(k\ \textrm{survive}|\mathcal{H}_0) = 2^{-B}\binom{B}{k}
 $$
 
-where $B$ is the total number of bands. If we define $P(D_+>s|k, \mathcal{H}_0)$ as the probability that $k$ bands survive clipping then we can combine the previous two equations to get
+where $B$ is the total number of bands. If exactly $k$ bands survive, $D_+$ is the sum of their $\omega_b^2$. A unit Gaussian is symmetric about zero, so restricting to $\omega_b>0$ does not change the distribution of $\omega_b^2$: each surviving term is still $\chi^2_1$, and the $k$ surviving terms are independent, so their sum is $\chi^2_k$. Therefore
 
 $$
 \begin{aligned}
@@ -677,6 +677,8 @@ P(D_+>d|\mathcal{H}_0) &= \sum_{k=1}^B 2^{-B}\binom{B}{k} P(\chi_k^2>d) \\
 P(D_+>d|\mathcal{H}_0) &= \sum_{k=1}^B 2^{-B}\binom{B}{k} \frac{\Gamma \left( \frac{k}{2}, \frac{d}{2} \right)}{\Gamma \left( \frac{k}{2} \right)}
 \end{aligned}
 $$
+
+The sum starts at $k=1$ because when no bands survive, which happens with probability $2^{-B}$, $D_+=0$ and cannot exceed any $d>0$. As a check, for a single band ($B=1$) this gives $P(D_+>d|\mathcal{H}_0)=\tfrac12P(\chi^2_1>d)=1-\Phi(\sqrt d)$, so $\nu=\sqrt{D_+}=\omega$: the significance reduces to the usual single-band significance.
 
 (appendix-b)=
 ## Appendix B: Implementation of a General Kernel
@@ -714,33 +716,33 @@ $$
 \begin{aligned}
 E[S_j^{(\kappa)}(x_0, y_0)] &= F_j T_b \sum_{x, y} K(x-x_0, y-y_0)\tilde{P_j}(x-x_0, y-y_0) \\
 E[S_j^{(\kappa)}(x_0, y_0)] &= F_j T_b \left< K, \tilde{P_j} \right> \\
-V[S_j^{(\kappa)}(x_0, y_0)] &= |K|^2 \sigma_j^2 = I^{(\kappa)}
+V[S_j^{(\kappa)}(x_0, y_0)] &= |K|^2 \sigma_j^2 = I_j^{(\kappa)}
 \end{aligned}
 $$
 
-where $\left< K, P_j \right>$ is the inner product of the kernel and the PSF. We standardize using the same trick as before
+where $\left< K, \tilde{P_j} \right>$ is the inner product of the kernel and the template. We standardize using the same trick as before
 
 $$
 \begin{aligned}
-\omega_j^{(\kappa)}(x_0, y_0) &= \frac{S_j^{(\kappa)}}{\sqrt{I^{(\kappa)}}}\\
+\omega_j^{(\kappa)}(x_0, y_0) &= \frac{S_j^{(\kappa)}}{\sqrt{I_j^{(\kappa)}}}\\
 &= \frac{(\overleftarrow{K}\otimes M_j)(x_0, y_0)}{|K| \sigma_j} \\
-V[\omega_j] &= 1 \\
-a_j^{(\kappa)} &= E[\omega_j] \\
+V[\omega_j^{(\kappa)}] &= 1 \\
+a_j^{(\kappa)} &= E[\omega_j^{(\kappa)}] \\
 &= E\left[\frac{S_j^{(\kappa)}(x_0, y_0)}{|K| \sigma_j}  \right] \\
 &= \frac{F_jT_b \left<K, \tilde{P_j} \right>}{|K| \sigma_j}
 \end{aligned}
 $$
 
-Notice that in the matched filter case, where $K=\tilde{P}_j$, we recover [](#eq:band-params). We can define the ratio of mean values
+Notice that in the matched filter case, where $K=\tilde{P}_j$, we recover [](#eq:band-params). We can define the ratio of mean values, where $a_j=F_jT_b|\tilde{P_j}|/\sigma_j$ is the matched-filter value,
 
 $$
-\kappa = \frac{a_j^{(\kappa)}}{a_j} = \frac{\left<K, \tilde{P_j} \right>}{|K| |\tilde{P_j}|} \leq 1,
+\kappa_j = \frac{a_j^{(\kappa)}}{a_j} = \frac{\left<K, \tilde{P_j} \right>}{|K| |\tilde{P_j}|} \leq 1,
 $$
 
-where Cauchy-Schawrz gives the upper bound, so that
+where Cauchy-Schwarz gives the upper bound, so that
 
 $$
-a_j^{(\kappa)} = \kappa a_j.
+a_j^{(\kappa)} = \kappa_j a_j.
 $$
 
 
@@ -775,23 +777,23 @@ $$
 \mu_j(x, y) \equiv F_j \tilde{P_j}(x-x_0, y-y_0)
 $$
 
-and introduce a nuisance term whose shape $n_j(x,y)$ is known but amplitude $\beta$ is not known. For example, $n=1$ everywhere would be a flat sky background and $n_j(x, y)=F_j P_j(x-x_n, y-y_n)$ would be a point source located at $(x_n, y_n)$. This allows us to rewrite a pixel in observation $j$ as
+and introduce a nuisance term whose shape $n_j(x,y)$ is known but amplitude $\beta_j$ is not known. For example, $n_j=1$ over a window $W$ around the source would be a flat local sky background and $n_j(x, y)=F_j P_j(x-x_n, y-y_n)$ would be a point source located at $(x_n, y_n)$. This allows us to rewrite a pixel in observation $j$ as
 
 $$
 M_j(x,y) = T_b \mu_j(x, y) + \beta_j n_j(x,y) + \epsilon_j(x, y)
 $$(eq:nuisance)
 
-where we still use $V[\epsilon] = \sigma_j^2$. We can use the log-likelihood or a single observation $j$
+where we still use $V[\epsilon_j] = \sigma_j^2$. We can use the log-likelihood for a single observation $j$
 
 $$
 \mathcal{L} = \textrm{const} - \frac{1}{2\sigma_j^2} \sum_{x,y} \left( M_j(x, y) - T_b \mu_j(x, y) - \beta_j n_j(x, y)  \right)^2
 $$
 
-to solve for the optimal $\beta$
+to solve for the optimal $\beta_j$
 
 $$
 \begin{aligned}
-\beta &= \frac{\sum_{x, y} n_j(x, y)(M_j(x, y) - T_b \mu_j(x, y))}{\sum_{x,y} n_j(x,y)^2} \\
+\beta_j &= \frac{\sum_{x, y} n_j(x, y)(M_j(x, y) - T_b \mu_j(x, y))}{\sum_{x,y} n_j(x,y)^2} \\
 &= \frac{\left< n_j, M_j - T_b \mu_j \right>}{\left< n_j, n_j \right>}
 \end{aligned}
 $$
@@ -802,15 +804,15 @@ $$
 A_\perp = A-\frac{\left< n_j, A \right>}{\left< n_j, n_j \right>}n_j
 $$
 
-as the part of $A$ orthogonal to $n$.
+as the part of $A$ orthogonal to $n_j$.
 
-Substituting into [](#eq:nuisance) allows us to rewrite [](#eq:nuisance) as
+Projecting both sides of [](#eq:nuisance) orthogonal to $n_j$ removes the nuisance term, since $(n_j)_\perp=0$, leaving
 
 $$
 M_{j\perp}(x,y) = T_b \mu_{j\perp}(x, y) + \epsilon_{j\perp}(x, y).
 $$
 
-$\beta$ is maximized equally under both $\mathcal{H}_0$ and $\mathcal{H}_1$, making this a profile likelihood ratio
+$\beta_j$ is set to its best-fit value separately under $\mathcal{H}_0$ and $\mathcal{H}_1$, making this a profile likelihood ratio. Under $\mathcal{H}_0$ the best-fit residual is $M_{j\perp}$, and under $\mathcal{H}_1$ it is $M_{j\perp}-T_b\mu_{j\perp}$, giving
 
 $$
 \begin{aligned}
@@ -823,7 +825,7 @@ We can further simplify when we notice that
 
 $$
 \begin{aligned}
-\sum_{x,y}n_j\mu_{j\perp} &= \sum_{x,y} n_j \mu_j - \sum_{x,y} n_j \frac{n_j \mu_j}{n_j^2}n_j\\
+\sum_{x,y}n_j\mu_{j\perp} &= \sum_{x,y} n_j \mu_j - \frac{\sum_{x',y'}n_j \mu_j}{\sum_{x',y'} n_j^2}\sum_{x,y} n_j^2\\
 &=0.
 \end{aligned}
 $$
@@ -842,7 +844,7 @@ since the second term is zero. This gives us the log-likelihood
 $$
 \begin{aligned}
 \mathcal{L} &= \frac{T_b}{\sigma_j^2}\sum_{x,y} M_j \mu_{j\perp} - \frac{T_b^2}{2\sigma_j^2}\sum_{x,y}\mu_{j\perp}^2 \\
-&= \frac{T_b}{\sigma_j^2}\sum_{x,y} M_j \mu_{j\perp},
+&\simeq \frac{T_b}{\sigma_j^2}\sum_{x,y} M_j \mu_{j\perp},
 \end{aligned}
 $$(eq:nuisance-statistic)
 
@@ -856,20 +858,15 @@ I_j &= \sum_{x,y}\frac{\mu_{j\perp}^2}{\sigma_j^2} \\
 \end{aligned}
 $$
 
-Using Zackay's definition of $\textrm{(S/N)}^2$ (their equations 82 and 83):
-
-$$
-\begin{aligned}
-(\textrm{S/N})^2 &= \sum_j \frac{\left|E[S|\mathcal{H}_1] - E[S|\mathcal{H}_0]\right|^2}{V[X_j]}\\
-S &=\sum_j \frac{\overline{\Delta E[X_j]} X_j}{V[X_j]}
-\end{aligned}
-$$
-
-we can plug in our results from [](#eq:nuisance-statistic) to get
+The squared signal-to-noise of $S_j$ follows from [](#eq:expected-I) and [](#eq:variance-I): $(\textrm{S/N})^2=E[S_j|\mathcal{H}_1]^2/V[S_j]=T_b^2I_j$. This holds with the nuisance present, because $\sum_{x,y}n_j\mu_{j\perp}=0$ removes $\beta_j$ from $E[S_j]$. Comparing to the case with no nuisance, where $I_j=|\mu_j|^2/\sigma_j^2$, gives
 
 $$
 \begin{aligned}
 \frac{(\textrm{S/N})^2}{(\textrm{S/N})^2_\textrm{no nuisance}} &= \frac{|\mu_{j\perp}|^2}{|\mu_j|^2} \\
-&= 1-\frac{\left< n, \mu_j \right>^2}{|n_j|^2|\mu_j|^2}
+&= 1-\frac{\left< n_j, \mu_j \right>^2}{|n_j|^2|\mu_j|^2}.
 \end{aligned}
 $$
+
+The second line uses the orthogonality of $\mu_{j\perp}$ and $n_j$: $\left<\mu_{j\perp},\mu_{j\perp}\right>=\left<\mu_{j\perp},\mu_j\right>$, so $|\mu_{j\perp}|^2 = |\mu_j|^2-\left<n_j,\mu_j\right>^2/|n_j|^2$.
+
+Defining $\cos\theta_j\equiv\left<n_j,\mu_j\right>/(|n_j||\mu_j|)$, the overlap between the source template and the nuisance shape, the fraction of the squared signal-to-noise that survives is $\sin^2\theta_j$. A nuisance that doesn't overlap or looks nothing like the source ($\theta_j=\pi/2$) costs nothing, while one with the same shape in the same place as the source ($\theta_j=0$) makes detection impossible.
