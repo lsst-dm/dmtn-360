@@ -208,7 +208,7 @@ where  $\omega_b$ is just the normalized $S_\sigma=S/\sigma_S$ in equation 29 fr
 
 $$
 \begin{aligned}
-\mathcal{L}(a) &= \textrm{ln}\frac{p(M | \mathcal{H}_1(a))}{p(M | \mathcal{H}_0)} \\
+\mathcal{L}(a) &= \ln\frac{p(M | \mathcal{H}_1(a))}{p(M | \mathcal{H}_0)} \\
 &= \sum_b \left( \frac{\omega_b^2}{2} - \frac{(\omega_b-a_b)^2}{2} \right) \\
 &= \sum_b \left( a_b \omega_b - \frac{a_b^2}{2} \right)
 \end{aligned}
@@ -292,15 +292,94 @@ Thus $\nu$ is the normalized significance image that we build for detection, on 
 (backgrounds-and-neighbors)=
 #### Including Backgrounds and Neighbors
 
-This section is still being written. It will use the results from {ref}`Appendices B <appendix-b>` and {ref}`C <appendix-c>` to show how a general kernel can be used in place of a matched filter and offer
-1. A justification for using compensated filters to remove low-frequency backgrounds.
-2. A justification for using a slightly narrower kernel for handling signal from blended neighbors with unknown flux. By contrast, {ref}`extended-sources` shows that a slightly wider kernel, $G\otimes P$, is optimal for profiles wider than the PSF.
+##### Using Compensated Filters for Backgrounds
 
-Outline of this section ( I still need to work through this in full):
+Using the results from {ref}`Appendix C <appendix-c>` and treating the background as a nuisance parameter, we define
 
-- **Flat background → compensated filter.** In Appendix C, take $n=1$ over a finite window $W$. Then $\mu_\perp=\mu-\overline{\mu}_W$: profiling out a flat local background turns the matched filter into a zero-sum (compensated) filter. A starlet scale is a compensated filter whose efficiency relative to $\mu_\perp$ is $\kappa$ (Appendix B).
-- **Neighbors.** Profiling out a neighbor removes the part of the template that overlaps it, which effectively narrows it. The S/N cost is $\sin^2\theta$ (end of Appendix C).
-- **Kernel-independent null (Appendix B).** Under $\mathcal{H}_0$, $\omega_b^{(K)}$ is a unit Gaussian for any $K$. So the $\bar\chi^2$ calibration doesn't depend on the kernel, provided the variance is right; only the power changes, by $\kappa_b^2$. This is what licenses using starlets inside the $D_+$ framework.
+$$
+\mu_j(x, y) \equiv F_j \tilde{P_j}(x-x_0, y-y_0)
+$$
+
+with orthogonal component
+
+$$
+\begin{align}
+\mu_{j\perp}(x,y) &= \mu_j(x,y) - \frac{\left<n_j, \mu_j \right>}{\left< n_j, n_j \right>}n_j(x,y) \\
+\mu_{j\perp}(x,y) &= \mu_j(x,y) - \frac{\sum_{x',y'} n_j(x',y') \mu_j(x',y')}{\sum_{x',y'} n_j(x',y')^2} n_j(x,y).
+\end{align}
+$$
+
+For a flat, unknown background level, $n_j(x,y) = 1$ on a window of $N$ pixels centered on the source. In this case
+
+$$
+\begin{align}
+\sum_{x,y}n_j(x,y)^2 &= N \\
+\sum_{x,y}n_j(x,y)\mu_j(x,y) &= \sum_{x,y} \mu_j(x,y)
+\end{align}
+$$
+
+giving
+
+$$
+\begin{align}
+\mu_{j\perp}(x,y) &= \mu_j(x,y) - \frac{\sum_{x',y'} \mu_j(x', y')}{N} \\
+&= \mu_j(x,y) - \overline{\mu_j}
+\end{align}
+$$
+
+where $\overline{\mu_j}$ is the average of $\mu_j$ over the window. Notice that this is just the definition of a zero-sum compensated filter. In {ref}`detection-with-starlets` we show how to use starlets as a compensated filter, which achieves superior results to detection using a matched filter (the current detection algorithm in `SourceDetectionTask`).
+
+##### Narrowing the PSF to account for Neighbors
+
+This section will be made more rigrous at some point but we can use a simple example of detecting a point source with a Gaussian PSF and another point source a distance $d$ away from it, with the results of {ref}`Appendix C <appendix-c>`, to intuitively understand how blending affects the kernel. For a neighboring point source at a known offset $d$ and a Gaussian PSF with standard deviation $s$
+
+$$
+\begin{align}
+\cos\theta_j &= \frac{\left<n_j,\mu_j\right>}{|n_j||\mu_j|} \\
+&= \frac{\sum_{x} P(x)P(x-d)}{\sum_x P(x)^2},
+\end{align}
+$$(eq:gaussian-neighbor)
+
+where the $F_j$ factors and the PSF normalization cancel in the ratio. For a Gaussian PSF
+
+$$
+P(x) \propto e^{-x^2/2s^2}
+$$
+
+so the exponent in the numerator of [](#eq:gaussian-neighbor) is
+
+$$
+\begin{align}
+-\frac{x^2 + (x-d)^2}{2s^2} &= -\frac{(x-d/2)^2}{s^2}-\frac{d^2}{4s^2}.
+\end{align}
+$$
+
+Plugging this into [](#eq:gaussian-neighbor) gives
+
+$$
+\begin{align}
+\cos\theta_j &= \frac{e^{-d^2/4s^2} \sum_x e^{-(x-d/2)^2/s^2}}{\sum_x e^{-x^2/s^2}} \\
+&= e^{-d^2/4s^2},
+\end{align}
+$$
+
+since the sum in the numerator is just a shifted version of the sum in the denominator. This gives us
+
+$$
+\begin{align}
+\mu_{j\perp}(x) \propto P(x)-e^{-d^2/4s^2} P(x-d)
+\end{align}
+$$
+
+with a retained fractions of the squared S/N
+
+$$
+\begin{aligned}
+\frac{(\textrm{S/N})^2}{(\textrm{S/N})^2_\textrm{no nuisance}} &= 1-e^{-d^2/2s^2}
+\end{aligned}
+$$
+
+Subtracting the shifted copy effectively narrows the kernel of the object of interest on the side of the neighbor. Averaging over positions for a neighbor with an unknown angle and distance from the object of interest can be thought of as effectively narrowing the detection kernel. This can be shown more rigorously but a full proof was determined to be outside of the scope of the current draft of this document.
 
 (detection-with-starlets)=
 ### Detection with starlets
